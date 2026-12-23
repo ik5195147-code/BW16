@@ -1,4 +1,3 @@
-
 name: BW16 Firmware Build
 
 on:
@@ -8,33 +7,99 @@ on:
       - 'firmware/**'
       - '.github/workflows/build.yml'
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-22.04
 
     steps:
+      # 1. Checkout source code
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
+      # 2. Install Arduino CLI
       - name: Install Arduino CLI
         uses: arduino/setup-arduino-cli@v2
 
+      # 3. Configure BW16 package
       - name: Configure BW16 package
         run: |
           arduino-cli config init
+
           arduino-cli config add board_manager.additional_urls \
-            https://github.com/ambiot/ambd_arduino/raw/master/Arduino_package/package_realtek.com_amebad_index.json
+            https://github.com/Ameba-AIoT/ameba-arduino-d/raw/master/Arduino_package/package_realtek_amebad_index.json
 
+      # 4. Update board index
       - name: Update board index
-        run: arduino-cli core update-index
-
-      - name: Find Realtek board package
         run: |
-          arduino-cli core search Ameba
-          arduino-cli board listall | grep -i BW16 || true
+          arduino-cli core update-index
 
-      - name: Build information
+      # 5. Install Realtek AmebaD core
+      - name: Install BW16 Board Core
         run: |
+          arduino-cli core install realtek:amebad
+
+      # 6. Detect BW16 board
+      - name: Detect BW16 Board
+        id: board
+        shell: bash
+        run: |
+          arduino-cli board listall
+
+          FQBN=$(arduino-cli board listall | \
+            grep -i 'BW16' | \
+            awk '{print $NF}' | head -n 1)
+
+          if [ -z "$FQBN" ]; then
+            echo "ERROR: BW16 board not found!"
+            exit 1
+          fi
+
+          echo "Detected board: $FQBN"
+          echo "fqbn=$FQBN" >> "$GITHUB_OUTPUT"
+
+      # 7. Check firmware source
+      - name: Check Firmware Source
+        run: |
+          if [ ! -d firmware ]; then
+            echo "ERROR: firmware directory not found!"
+            exit 1
+          fi
+
+          if ! find firmware -name '*.ino' -print -quit | grep -q .; then
+            echo "ERROR: No Arduino .ino sketch found!"
+            exit 1
+          fi
+
           mkdir -p output
-          echo "BW16 board discovery completed"
-          echo "Check the board FQBN before compiling."
+
+      # 8. Compile BW16 Firmware
+      - name: Compile BW16 Firmware
+        run: |
+          arduino-cli compile \
+            --fqbn "${{ steps.board.outputs.fqbn }}" \
+            --output-dir "$GITHUB_WORKSPACE/output" \
+            --export-binaries \
+            firmware
+
+      # 9. Verify firmware binary
+      - name: Verify Firmware
+        run: |
+          echo "Generated firmware files:"
+          find output -type f -print
+
+          if ! find output -type f -name '*.bin' -print -quit | grep -q .; then
+            echo "ERROR: No .bin firmware generated!"
+            exit 1
+          fi
+
+      # 10. Upload firmware artifact
+      - name: Upload BW16 Firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: BW16-Firmware
+          path: output/
+          if-no-files-found: error
+          retention-days: 30

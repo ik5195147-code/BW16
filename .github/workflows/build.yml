@@ -1,0 +1,40 @@
+
+name: BW16 Firmware Build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'firmware/**'
+      - '.github/workflows/build.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Configure BW16 package
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls \
+            https://github.com/ambiot/ambd_arduino/raw/master/Arduino_package/package_realtek.com_amebad_index.json
+
+      - name: Update board index
+        run: arduino-cli core update-index
+
+      - name: Find Realtek board package
+        run: |
+          arduino-cli core search Ameba
+          arduino-cli board listall | grep -i BW16 || true
+
+      - name: Build information
+        run: |
+          mkdir -p output
+          echo "BW16 board discovery completed"
+          echo "Check the board FQBN before compiling."
